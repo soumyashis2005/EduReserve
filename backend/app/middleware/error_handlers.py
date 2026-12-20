@@ -1,5 +1,9 @@
 """Domain exceptions and centralized HTTP/JWT error handlers."""
 
+from flask import current_app
+from werkzeug.exceptions import HTTPException
+
+from app import db
 from app.utils.responses import error_response
 
 
@@ -54,8 +58,16 @@ def register_error_handlers(app, jwt_manager) -> None:
     def handle_method_not_allowed(_err):
         return error_response("HTTP method not allowed for this endpoint.", status_code=405, code="METHOD_NOT_ALLOWED")
 
+    @app.errorhandler(HTTPException)
+    def handle_http_exception(err: HTTPException):
+        status_code = err.code or 400
+        code_name = err.name.upper().replace(" ", "_") if err.name else "HTTP_ERROR"
+        return error_response(err.description or "Request failed.", status_code=status_code, code=code_name)
+
     @app.errorhandler(500)
-    def handle_internal_error(_err):
+    def handle_internal_error(err):
+        db.session.rollback()
+        current_app.logger.exception("Unhandled server exception: %s", err)
         return error_response("An unexpected server error occurred.", status_code=500, code="INTERNAL_ERROR")
 
     @jwt_manager.expired_token_loader

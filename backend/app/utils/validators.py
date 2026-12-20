@@ -54,6 +54,21 @@ def parse_int(value, field_name: str, minimum: int | None = None, maximum: int |
     return parsed, None
 
 
+def parse_bool(value) -> bool | None:
+    """Parse strict boolean or boolean-like string/int values safely."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"1", "true", "yes"}:
+            return True
+        if text in {"0", "false", "no"}:
+            return False
+    return None
+
+
 def parse_iso_datetime(value, field_name: str) -> tuple[datetime | None, str | None]:
     """Parse an ISO-8601 datetime string into a naive UTC datetime."""
     if isinstance(value, datetime):

@@ -17,7 +17,7 @@ from app.models.offering import CourseOffering
 from app.models.reservation import Reservation
 from app.models.user import User
 from app.services.audit_service import record_audit_log
-from app.utils.validators import parse_int, parse_iso_datetime, sanitize_str
+from app.utils.validators import parse_bool, parse_int, parse_iso_datetime, sanitize_str
 
 VALID_MODES = {"Online", "Offline"}
 VALID_STATUSES = {"Open", "Closed", "Cancelled", "Completed"}
@@ -56,6 +56,12 @@ def list_offerings(params: dict, caller: User | None = None) -> dict:
     is_staff = caller is not None and caller.role in {"admin", "coordinator"}
     include_all = str(params.get("include_all", "")).lower() in {"1", "true", "yes"}
     status_filter = sanitize_str(params.get("status"), 20)
+
+    if not is_staff:
+        query = query.filter(
+            Course.is_active.is_(True),
+            CourseOffering.status.in_(["Open", "Closed"]),
+        )
 
     if status_filter:
         if status_filter not in VALID_STATUSES:
@@ -229,11 +235,15 @@ def _validate_offering_payload(actor: User, payload: dict, existing: CourseOffer
     else:
         eligible_programmes = "ALL"
 
-    waitlist_enabled = (
-        bool(payload["waitlist_enabled"])
-        if "waitlist_enabled" in payload
-        else (existing.waitlist_enabled if existing else True)
-    )
+    if "waitlist_enabled" in payload:
+        parsed_wl = parse_bool(payload.get("waitlist_enabled"))
+        if parsed_wl is None:
+            errors["waitlist_enabled"] = "waitlist_enabled must be a boolean."
+            waitlist_enabled = existing.waitlist_enabled if existing else True
+        else:
+            waitlist_enabled = parsed_wl
+    else:
+        waitlist_enabled = existing.waitlist_enabled if existing else True
 
     coordinator_id = existing.coordinator_id if existing else None
     if actor.role == "coordinator":

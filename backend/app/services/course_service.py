@@ -16,7 +16,7 @@ from app.models.reservation import Reservation
 from app.models.student import StudentCompletedCourse
 from app.models.user import User
 from app.services.audit_service import record_audit_log
-from app.utils.validators import parse_int, sanitize_str
+from app.utils.validators import parse_bool, parse_int, sanitize_str
 
 
 def list_categories() -> list[dict]:
@@ -229,6 +229,15 @@ def _validate_course_payload(payload: dict, existing_course: Course | None = Non
     else:
         image_url = None
 
+    if "is_active" in payload:
+        parsed_active = parse_bool(payload.get("is_active"))
+        if parsed_active is None:
+            errors["is_active"] = "is_active must be a boolean."
+        else:
+            is_active = parsed_active
+    else:
+        is_active = existing_course.is_active if existing_course else True
+
     if errors:
         raise ValidationError("Please correct the highlighted course fields.", errors=errors)
 
@@ -249,7 +258,7 @@ def _validate_course_payload(payload: dict, existing_course: Course | None = Non
         "credits": credits,
         "instructor_name": instructor_name,
         "image_url": image_url,
-        "is_active": bool(payload["is_active"]) if "is_active" in payload else (existing_course.is_active if existing_course else True),
+        "is_active": is_active,
     }
 
 

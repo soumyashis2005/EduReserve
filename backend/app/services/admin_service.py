@@ -22,23 +22,12 @@ from app.models.user import User
 from app.models.waitlist import WaitlistEntry
 from app.services.audit_service import record_audit_log
 from app.utils.codes import generate_employee_id
-from app.utils.validators import parse_int, parse_iso_datetime, sanitize_str
+from app.utils.validators import parse_bool, parse_int, parse_iso_datetime, sanitize_str
 
 
 def _slugify(value: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return slug[:90] or "category"
-
-
-def _parse_bool_flag(raw) -> bool | None:
-    if isinstance(raw, bool):
-        return raw
-    text = str(raw).strip().lower()
-    if text in {"1", "true", "yes"}:
-        return True
-    if text in {"0", "false", "no"}:
-        return False
-    return None
 
 
 def get_admin_dashboard_summary() -> dict:
@@ -128,7 +117,7 @@ def list_users(params: dict) -> dict:
 
     is_active_raw = params.get("is_active")
     if is_active_raw not in (None, ""):
-        active_bool = _parse_bool_flag(is_active_raw)
+        active_bool = parse_bool(is_active_raw)
         if active_bool is None:
             raise ValidationError("is_active must be true or false.")
         query = query.filter(User.is_active.is_(active_bool))
@@ -182,7 +171,7 @@ def update_user_status(actor: User, user_id: int, payload: dict, ip_address: str
     if not isinstance(payload, dict) or "is_active" not in payload:
         raise ValidationError("is_active boolean field is required.", errors={"is_active": "Required."})
 
-    next_active = _parse_bool_flag(payload.get("is_active"))
+    next_active = parse_bool(payload.get("is_active"))
     if next_active is None:
         raise ValidationError("is_active must be a boolean.", errors={"is_active": "Expected true or false."})
 

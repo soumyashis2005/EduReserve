@@ -5,8 +5,10 @@ from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import text
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from app.config.settings import config_by_name
+from app.config.settings import apply_runtime_config, config_by_name
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -17,13 +19,25 @@ def create_app(config_name: str = "development", config_overrides: dict | None =
     """Create and configure a Flask application instance."""
     app = Flask(__name__)
     app.config.from_object(config_by_name[config_name])
-    if config_overrides:
-        app.config.update(config_overrides)
+    apply_runtime_config(app, config_name, config_overrides=config_overrides)
+
+    app.url_map.strict_slashes = False
+    if config_name == "production":
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
-    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}})
+    CORS(
+        app,
+        resources={
+            r"/api/*": {
+                "origins": app.config["CORS_ORIGINS"],
+                "methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+                "allow_headers": ["Content-Type", "Authorization"],
+            }
+        },
+    )
 
     # Import models so SQLAlchemy and Flask-Migrate register all metadata
     from app import models  # noqa: F401
@@ -50,8 +64,48 @@ def create_app(config_name: str = "development", config_overrides: dict | None =
     app.register_blueprint(notification_bp)
     app.register_blueprint(admin_bp)
 
+    @app.get("/")
+    def index():
+        return jsonify(
+            {
+                "status": "ok",
+                "service": "EduReserve API",
+                "health": "/api/health",
+                "endpoints": ["/api/categories", "/api/courses", "/api/offerings"],
+            }
+        ), 200
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return "", 204
+
     @app.get("/api/health")
     def health_check():
-        return jsonify({"status": "ok", "service": "online-course-reservation-api"}), 200
+        ssl_configured = bool(
+            (app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+            .get("connect_args", {})
+            .get("ssl")
+        )
+        try:
+            db.session.execute(text("SELECT 1"))
+            return jsonify(
+                {
+                    "status": "ok",
+                    "service": "online-course-reservation-api",
+                    "database": "connected",
+                    "ssl_configured": ssl_configured,
+                }
+            ), 200
+        except Exception as exc:
+            db.session.rollback()
+            app.logger.error("Health check database probe failed: %s", type(exc).__name__)
+            return jsonify(
+                {
+                    "status": "error",
+                    "service": "online-course-reservation-api",
+                    "database": "disconnected",
+                    "ssl_configured": ssl_configured,
+                }
+            ), 503
 
     return app
